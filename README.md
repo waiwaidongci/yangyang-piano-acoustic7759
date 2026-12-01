@@ -41,6 +41,23 @@ curl --fail http://127.0.0.1:18234/api/auth/login \
 
 后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一，重复上传相同内容返回同一批次 ID。
 
+## 共享回传额度（琴房分配）
+
+一个班次（transmission shift）持有共享回传额度 `quota`，多个琴房（studio room，对应一个观测批次）共用。每房占额 = `触键数 key_count × 压缩维数 components`。加房与收样都在班次行锁内串行化，并发绝不超卖。
+
+每房在加入时按固定种子把触键确定性划分为训练集与留出集，在留出集上计算各维数（1–5）的解释方差曲线 `curve`，沿用 PCA 交接门槛 `variance_kept ≥ 0.82`。求解器先为每房取过门槛的最低维数，再在剩余额度内贪心抬升当前最弱一房（max-min 公平），只对仍处 `allocated` 的房重排；已 `collected` 的房其维数与占额冻结，计入固定成本且不参与重排。
+
+| 端点 | 角色 | 说明 |
+|---|---|---|
+| `POST /api/transmission-shifts` | analyst | 建班次，给定 `name` 与 `quota` |
+| `GET /api/transmission-shifts` / `/{id}` | 任意登录用户 | 列班次 / 查班次详情（各房维数、占额、余量、解释方差） |
+| `POST /api/transmission-shifts/{id}/rooms` | analyst | 加房；可带 `Idempotency-Key` 幂等去重，放不下返回 409 `quota_exhausted` |
+| `GET /api/transmission-shifts/rooms/{room_id}` | 任意登录用户 | 回读单房维数与班次余量 |
+| `POST /api/transmission-shifts/rooms/{room_id}/samples` | analyst | 收样冻结；校验 `allocation_token` 与 `components`，过期/撤销/维数不符返回 409 `allocation_stale`（退回） |
+| `POST /api/transmission-shifts/rooms/{room_id}/revoke` | analyst | 撤销未收样房，释放占额并重排其余未收样房；整笔事务回滚保证原子性 |
+
+收样重试不重复扣额（已收样房重复送样幂等返回）；房被重排会轮换 `allocation_token`，照旧 token 或已撤销分配送来的样一律退回。余量始终由各房占额派生：`remaining = quota − Σ 非撤销房 cost`。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。

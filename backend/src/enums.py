@@ -17,3 +17,9 @@ class RunState(StrEnum):
 class Verdict(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
+
+
+class RoomState(StrEnum):
+    ALLOCATED = "allocated"
+    COLLECTED = "collected"
+    REVOKED = "revoked"
